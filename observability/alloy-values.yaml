@@ -1,0 +1,122 @@
+controller:
+  type: deployment
+  replicas: 1
+
+rbac:
+  create: true
+
+alloy:
+  envFrom:
+    - secretRef:
+        name: grafana-cloud-credentials
+
+  configMap:
+    content: |
+      discovery.kubernetes "api_pods" {
+        role = "pod"
+      }
+
+      discovery.relabel "sentiment_api" {
+        targets = discovery.kubernetes.api_pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          regex         = "sentiment-api"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_phase"]
+          regex         = "Running"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_init"]
+          regex         = "true"
+          action        = "drop"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_ip"]
+          replacement   = "${1}:8000"
+          target_label  = "__address__"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          target_label  = "app"
+        }
+      }
+
+      prometheus.scrape "sentiment_api" {
+        job_name        = "sentiment-api"
+        targets         = discovery.relabel.sentiment_api.output
+        metrics_path    = "/metrics"
+        scrape_interval = "15s"
+        forward_to      = [prometheus.remote_write.metrics_hosted_prometheus.receiver]
+      }
+
+      discovery.kubernetes "nodes" {
+        role = "node"
+      }
+
+      discovery.relabel "cadvisor" {
+        targets = discovery.kubernetes.nodes.targets
+
+        rule {
+          replacement  = "/metrics/cadvisor"
+          target_label = "__metrics_path__"
+        }
+      }
+
+      prometheus.scrape "cadvisor" {
+        job_name          = "kubernetes-cadvisor"
+        targets           = discovery.relabel.cadvisor.output
+        scheme            = "https"
+        scrape_interval   = "30s"
+        bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+
+        tls_config {
+          insecure_skip_verify = true
+        }
+
+        forward_to = [prometheus.relabel.cadvisor_filter.receiver]
+      }
+
+      prometheus.relabel "cadvisor_filter" {
+        forward_to = [prometheus.remote_write.metrics_hosted_prometheus.receiver]
+
+        rule {
+          source_labels = ["__name__"]
+          regex         = "container_cpu_usage_seconds_total|container_memory_working_set_bytes"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["pod"]
+          regex         = ""
+          action        = "drop"
+        }
+      }
+
+      prometheus.remote_write "metrics_hosted_prometheus" {
+        endpoint {
+          url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+          basic_auth {
+            username = sys.env("GRAFANA_CLOUD_PROM_USER")
+            password = sys.env("GRAFANA_CLOUD_PROM_PASSWORD")
+          }
+        }
+      }
