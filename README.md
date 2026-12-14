@@ -1,5 +1,6 @@
 Membres du groupe :
 - Ludovic Ertzer
+- Duquenoy Aymerick
 - Nathan Brunet
 
 # API d'analyse de sentiment
