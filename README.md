@@ -1,3 +1,6 @@
+Membres du groupe :
+- Ludovic Ertzer
+
 # API d'analyse de sentiment
 
 > Dépôt de départ du mini-projet **« Mettre en production une API de machine learning »**
